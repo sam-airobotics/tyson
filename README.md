@@ -4,7 +4,15 @@ Tyson is a four-wheel differential-drive mobile robot. This repository contains 
 ROS 2 description (URDF/Xacro, meshes and RViz config), Gazebo simulation setup, and
 `ros2_control` configuration.
 
-<table>
+# Features:
+## Universal Self Charging
+<p align="center">
+<img width="651" height="548" alt="Power Socket Detection" src="https://github.com/user-attachments/assets/c742e3ad-99b2-4f31-9f3b-b2ce82c3836e" />
+</p>
+
+# Tyson in Simulation
+<p align="center">
+<table align="center">
   <tr>
     <td align="center"><img src="assets/tyson/1.jpeg" width="400" alt="Tyson — view 1"/><br/>View 1</td>
     <td align="center"><img src="assets/tyson/2.jpeg" width="400" alt="Tyson — view 2"/><br/>View 2</td>
@@ -15,6 +23,7 @@ ROS 2 description (URDF/Xacro, meshes and RViz config), Gazebo simulation setup,
   </tr>
 </table>
 
+</p>
 <p align="center">
   <img src="assets/tyson/tyson_rviz.jpeg" width="820" alt="Tyson visualized in RViz"/><br/>
   <em>Tyson visualized in RViz</em>
