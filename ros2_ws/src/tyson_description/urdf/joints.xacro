@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="tyson">
+
+  <joint name="fwr_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="fwr_1"/>
+    <origin xyz="0.175517076 -0.1499 -0.164941295" rpy="-1.57079633 -0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+
+  <joint name="bwr_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="bwr_1"/>
+    <origin xyz="-0.174482924 -0.1499 -0.164941295" rpy="-1.57079633 -0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+
+  <joint name="fwl_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="fwl_1"/>
+    <origin xyz="0.175517076 0.1499 -0.164941295" rpy="-1.57079633 3.14159265 3.14159265"/>
+    <axis xyz="0 0 -1"/>
+  </joint>
+
+  <joint name="bwl_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="bwl_1"/>
+    <origin xyz="-0.174482924 0.1499 -0.164941295" rpy="1.57079633 -0 -0"/>
+    <axis xyz="0 0 -1"/>
+  </joint>
+
+</robot>

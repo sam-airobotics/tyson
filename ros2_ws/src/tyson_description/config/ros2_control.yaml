@@ -1,0 +1,29 @@
+# Generated ROS 2 controller configuration
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+diff_drive_controller:
+  ros__parameters:
+    left_wheel_names:
+      - fwl_joint
+      - bwl_joint
+    right_wheel_names:
+      - fwr_joint
+      - bwr_joint
+    wheel_separation: 0.3422
+    wheel_radius: 0.055
+    publish_rate: 50.0
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    enable_odom_tf: true
+    cmd_vel_timeout: 0.5
+    velocity_rolling_window_size: 10
+
+joint_state_broadcaster:
+  ros__parameters:
+    use_local_topics: false

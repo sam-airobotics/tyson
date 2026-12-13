@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+<robot name="tyson" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <gazebo reference="base_link">
+    <material>Gazebo/Grey</material>
+    <mu1>0.2</mu1>
+    <mu2>0.2</mu2>
+    <self_collide>false</self_collide>
+    <gravity>true</gravity>
+  </gazebo>
+  <gazebo reference="fwr_1">
+    <material>Gazebo/Grey</material>
+    <mu1>1.0</mu1>
+    <mu2>0.1</mu2>
+    <fdir1>1 0 0</fdir1>
+    <self_collide>false</self_collide>
+    <gravity>true</gravity>
+  </gazebo>
+  <gazebo reference="bwr_1">
+    <material>Gazebo/Grey</material>
+    <mu1>1.0</mu1>
+    <mu2>0.1</mu2>
+    <fdir1>1 0 0</fdir1>
+    <self_collide>false</self_collide>
+    <gravity>true</gravity>
+  </gazebo>
+  <gazebo reference="fwl_1">
+    <material>Gazebo/Grey</material>
+    <mu1>1.0</mu1>
+    <mu2>0.1</mu2>
+    <fdir1>1 0 0</fdir1>
+    <self_collide>false</self_collide>
+    <gravity>true</gravity>
+  </gazebo>
+  <gazebo reference="bwl_1">
+    <material>Gazebo/Grey</material>
+    <mu1>1.0</mu1>
+    <mu2>0.1</mu2>
+    <fdir1>1 0 0</fdir1>
+    <self_collide>false</self_collide>
+    <gravity>true</gravity>
+  </gazebo>
+  <gazebo>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+      <joint_name>fwr_joint</joint_name>
+      <joint_name>bwr_joint</joint_name>
+      <joint_name>fwl_joint</joint_name>
+      <joint_name>bwl_joint</joint_name>
+    </plugin>
+  </gazebo>
+  <gazebo>
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>fwl_joint</left_joint>
+      <left_joint>bwl_joint</left_joint>
+      <right_joint>fwr_joint</right_joint>
+      <right_joint>bwr_joint</right_joint>
+      <wheel_separation>0.3422</wheel_separation>
+      <wheel_radius>0.055</wheel_radius>
+      <topic>/cmd_vel</topic>
+      <odom_topic>/odom</odom_topic>
+      <tf_topic>/tf</tf_topic>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <max_linear_velocity>1.0</max_linear_velocity>
+      <max_angular_velocity>2.0</max_angular_velocity>
+      <max_linear_acceleration>1.0</max_linear_acceleration>
+      <max_angular_acceleration>2.0</max_angular_acceleration>
+    </plugin>
+  </gazebo>
+</robot>
