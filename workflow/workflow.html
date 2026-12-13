@@ -1,0 +1,1819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TYSON | Autonomous Mobile Robot for On-Demand AMR Charging</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+        /* Custom industrial range sliders */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 15px;
+            width: 15px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #0f172a;
+            cursor: pointer;
+            margin-top: -5.5px;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 2px;
+        }
+        /* Custom scrollbar for event log & tabs */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        @keyframes pulseEstop {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+        .estop-flash {
+            animation: pulseEstop 0.7s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans select-none">
+
+    <!-- Top Industrial HMI Header -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 z-20 shadow-md">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-black text-lg shadow-inner">
+                T
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-sm sm:text-base font-extrabold tracking-wide text-white">TYSON <span class="text-slate-400 font-normal">|</span> <span class="text-sky-400 font-semibold">On-Demand AMR Mobile Charging</span></h1>
+                    <span class="hidden md:inline-block px-2 py-0.5 text-[10px] font-mono font-bold uppercase rounded bg-slate-800 text-slate-300 border border-slate-700">DIGITAL TWIN v1.0</span>
+                </div>
+                <p class="text-[11px] text-slate-400">Autonomous Dispatch • Vision-Guided UR Arm Docking • Interlock-Verified DC-DC Transfer</p>
+            </div>
+        </div>
+
+        <!-- Global Mission State Pill & Camera Switcher -->
+        <div class="flex flex-wrap items-center gap-2.5">
+            <!-- Camera View Toggle -->
+            <div class="bg-slate-950 p-1 rounded-lg border border-slate-800 flex items-center gap-1">
+                <button id="btnCamIso" onclick="setCameraMode('iso')" class="px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer bg-sky-600 text-white shadow">
+                    Isometric Warehouse View
+                </button>
+                <button id="btnCamCloseup" onclick="setCameraMode('closeup')" class="px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer text-slate-400 hover:text-white">
+                    Close-Up Arm &amp; Vision Sensor
+                </button>
+            </div>
+
+            <!-- Live State Machine Indicator -->
+            <div class="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+                <span id="stateLed" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                <span class="text-[11px] font-mono text-slate-400">STATE:</span>
+                <span id="stateBadgeText" class="text-xs font-mono font-bold text-white tracking-wider">IDLE</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Emergency Stop Active Banner -->
+    <div id="estopBanner" class="hidden bg-red-600 text-white px-4 py-2 text-center font-mono text-xs sm:text-sm font-bold tracking-wider uppercase estop-flash border-b border-red-400">
+        ⚠ EMERGENCY STOP ACTIVATED — DRIVE MOTORS HALTED • ARM SERVOS LOCKED • DC CONTACTOR OPEN — PRESS 'RESET SYSTEM' TO RECOVER ⚠
+    </div>
+
+    <!-- Main Workspace Layout -->
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+
+        <!-- Left / Center: 2.5D Isometric Canvas Viewport + 7-State Stepper (8 Cols) -->
+        <div class="lg:col-span-8 flex flex-col bg-slate-950 border-r border-slate-800 relative">
+
+            <!-- 7-State Pipeline Bar -->
+            <div class="bg-slate-900/90 border-b border-slate-800 px-3 py-2 overflow-x-auto">
+                <div class="flex items-center justify-between min-w-[660px] gap-1 text-[10px] font-mono font-bold">
+                    <div id="step-IDLE" class="step-pill flex-1 py-1 px-2 rounded text-center border border-sky-500/60 bg-sky-500/20 text-sky-300">1. IDLE</div>
+                    <span class="text-slate-600">&rarr;</span>
+                    <div id="step-LOW_BATTERY_REQUEST" class="step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500">2. LOW SOC REQ</div>
+                    <span class="text-slate-600">&rarr;</span>
+                    <div id="step-NAVIGATION" class="step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500">3. NAVIGATION</div>
+                    <span class="text-slate-600">&rarr;</span>
+                    <div id="step-ARM_CONNECTING" class="step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500">4. ARM CONNECT</div>
+                    <span class="text-slate-600">&rarr;</span>
+                    <div id="step-SAFETY_CHECK" class="step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500">5. SAFETY CHECK</div>
+                    <span class="text-slate-600">&rarr;</span>
+                    <div id="step-CHARGING" class="step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500">6. CHARGING</div>
+                    <span class="text-slate-600">&rarr;</span>
+                    <div id="step-COMPLETE" class="step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500">7. COMPLETE</div>
+                </div>
+            </div>
+
+            <!-- Interactive HTML5 Canvas Container -->
+            <div id="canvasWrapper" class="relative flex-1 min-h-[430px] sm:min-h-[500px] w-full overflow-hidden">
+                <canvas id="simCanvas" class="block w-full h-full"></canvas>
+
+                <!-- Floating Top-Left HUD Overlay: Live Electrical & Battery Telemetry -->
+                <div class="absolute top-3 left-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 shadow-xl w-64 sm:w-72 pointer-events-none">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2">
+                        <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-400">Live Mission Telemetry</span>
+                        <span id="hudSimClock" class="text-[10px] font-mono text-slate-400">T+ 00:00</span>
+                    </div>
+
+                    <!-- Target AMR SOC Bar -->
+                    <div class="mb-2.5">
+                        <div class="flex justify-between items-baseline text-xs mb-1">
+                            <span class="font-semibold text-slate-200">Target AMR #04 SOC</span>
+                            <span id="hudAmrSoc" class="font-mono font-extrabold text-amber-400 text-sm">18.0%</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                            <div id="hudAmrSocBar" class="h-full bg-amber-400 transition-all duration-150" style="width: 18%"></div>
+                        </div>
+                        <div class="flex justify-between text-[10px] font-mono text-slate-400 mt-0.5">
+                            <span id="hudTriggerLabel">Trigger: &le;20%</span>
+                            <span id="hudTargetLabel">Target: 80%</span>
+                        </div>
+                    </div>
+
+                    <!-- Tyson Source Battery SOC -->
+                    <div class="mb-2.5">
+                        <div class="flex justify-between items-baseline text-xs mb-1">
+                            <span class="font-semibold text-slate-300">TYSON Source Bank</span>
+                            <span id="hudTysonSoc" class="font-mono font-bold text-sky-400">92.0%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div id="hudTysonSocBar" class="h-full bg-sky-500 transition-all duration-150" style="width: 92%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Electrical Metrics Grid -->
+                    <div class="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-800 font-mono text-[11px]">
+                        <div class="bg-slate-950/80 px-2 py-1 rounded border border-slate-800/80">
+                            <span class="text-[9px] text-slate-500 block">BUS VOLTAGE</span>
+                            <span id="hudVoltage" class="font-bold text-slate-200">24.0 V</span>
+                        </div>
+                        <div class="bg-slate-950/80 px-2 py-1 rounded border border-slate-800/80">
+                            <span class="text-[9px] text-slate-500 block">CHARGE CURRENT</span>
+                            <span id="hudCurrent" class="font-bold text-emerald-400">0.0 A</span>
+                        </div>
+                        <div class="bg-slate-950/80 px-2 py-1 rounded border border-slate-800/80">
+                            <span class="text-[9px] text-slate-500 block">POWER TRANSFER</span>
+                            <span id="hudPower" class="font-bold text-sky-300">0 W</span>
+                        </div>
+                        <div class="bg-slate-950/80 px-2 py-1 rounded border border-slate-800/80">
+                            <span class="text-[9px] text-slate-500 block">EST. REMAINING</span>
+                            <span id="hudEta" class="font-bold text-amber-300">--:--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Floating Top-Right HUD: Safety Interlock Checklist (Visible during Safety Check & Charging) -->
+                <div id="safetyHudCard" class="hidden absolute top-3 right-3 bg-slate-900/95 backdrop-blur-md border border-emerald-500/50 rounded-xl p-3 shadow-xl w-64 pointer-events-none">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2">
+                        <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">Interlock &amp; BMS Verification</span>
+                        <span id="safetyProgressText" class="text-[10px] font-mono text-slate-300">0/5</span>
+                    </div>
+                    <ul class="space-y-1.5 text-[11px] font-mono">
+                        <li id="chk-interlock" class="flex items-center justify-between text-slate-400">
+                            <span>1. Connector Interlock</span><span class="status-tag">WAIT</span>
+                        </li>
+                        <li id="chk-polarity" class="flex items-center justify-between text-slate-400">
+                            <span>2. Polarity &amp; Isolation</span><span class="status-tag">WAIT</span>
+                        </li>
+                        <li id="chk-voltage" class="flex items-center justify-between text-slate-400">
+                            <span>3. Voltage Range Match</span><span class="status-tag">WAIT</span>
+                        </li>
+                        <li id="chk-temp" class="flex items-center justify-between text-slate-400">
+                            <span>4. Cell &amp; Plug Temp OK</span><span class="status-tag">WAIT</span>
+                        </li>
+                        <li id="chk-bms" class="flex items-center justify-between text-slate-400">
+                            <span>5. AMR BMS Permission</span><span class="status-tag">WAIT</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Floating Bottom-Left Camera Hint -->
+                <div class="absolute bottom-3 left-3 bg-slate-900/80 backdrop-blur border border-slate-800 px-2.5 py-1 rounded-lg text-[10px] font-mono text-slate-400 pointer-events-none">
+                    <span id="camCaption">VIEW: ISOMETRIC FACTORY FLOOR (CONVEYOR ZONE B &amp; 230V BASE DOCK)</span>
+                </div>
+            </div>
+
+            <!-- Primary Mission Control Bar -->
+            <div class="bg-slate-900 border-t border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btnStartMission" onclick="triggerLowSocMission()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-950/50 transition cursor-pointer flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        Trigger Low-SOC Request / Start Mission
+                    </button>
+
+                    <button id="btnPauseResume" onclick="togglePause()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition cursor-pointer">
+                        Pause
+                    </button>
+
+                    <button onclick="resetSimulation()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition cursor-pointer">
+                        Reset System
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2.5">
+                    <!-- Speed Multiplier -->
+                    <div class="flex items-center bg-slate-950 rounded-lg border border-slate-800 p-0.5 text-[11px] font-mono">
+                        <span class="px-2 text-slate-500">SPEED:</span>
+                        <button onclick="setSpeed(1)" id="spd-1" class="px-2 py-1 rounded bg-sky-600 text-white font-bold cursor-pointer">1x</button>
+                        <button onclick="setSpeed(5)" id="spd-5" class="px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer">5x</button>
+                        <button onclick="setSpeed(20)" id="spd-20" class="px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer">20x</button>
+                        <button onclick="setSpeed(60)" id="spd-60" class="px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer">60x</button>
+                    </div>
+
+                    <!-- Emergency Stop Button -->
+                    <button onclick="triggerEmergencyStop()" class="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-black tracking-wider uppercase shadow-lg shadow-red-950/60 border border-red-400 transition cursor-pointer">
+                        E-STOP
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Parameters, Mission Log & Architecture/Safety Drawer (4 Cols) -->
+        <div class="lg:col-span-4 bg-slate-900 flex flex-col h-full max-h-[calc(100vh-57px)] overflow-y-auto">
+            
+            <!-- Right Panel Tabs -->
+            <div class="grid grid-cols-2 border-b border-slate-800 bg-slate-950 sticky top-0 z-10">
+                <button id="tabBtnControls" onclick="switchRightTab('controls')" class="py-2.5 text-xs font-bold border-b-2 border-sky-500 text-sky-400 bg-slate-900/60 cursor-pointer">
+                    Simulation Controls &amp; Log
+                </button>
+                <button id="tabBtnReport" onclick="switchRightTab('report')" class="py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 cursor-pointer">
+                    Architecture &amp; Safety Notes
+                </button>
+            </div>
+
+            <!-- TAB 1: Simulation Parameters & Live Event Log -->
+            <div id="tabPanelControls" class="p-4 space-y-4 flex-1 flex flex-col">
+                
+                <!-- Adjustable Simulation Parameters (Section 8) -->
+                <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Simulation Parameters (Sec. 8)</h2>
+                        <span class="text-[10px] font-mono text-sky-400">1-SEC STEP MODEL</span>
+                    </div>
+
+                    <!-- Starting AMR SOC -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-400">Starting AMR SOC (%)</span>
+                            <span id="lblStartSoc" class="font-mono font-bold text-amber-400">18%</span>
+                        </div>
+                        <input type="range" id="inStartSoc" min="5" max="50" value="18" oninput="syncParams()" class="w-full">
+                    </div>
+
+                    <!-- Low-SOC Trigger Threshold & Target Stop SOC -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-400">Low Trigger</span>
+                                <span id="lblTriggerSoc" class="font-mono font-bold text-red-400">20%</span>
+                            </div>
+                            <input type="range" id="inTriggerSoc" min="10" max="40" value="20" oninput="syncParams()" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-400">Target Stop</span>
+                                <span id="lblTargetSoc" class="font-mono font-bold text-emerald-400">80%</span>
+                            </div>
+                            <input type="range" id="inTargetSoc" min="50" max="100" value="80" oninput="syncParams()" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- Battery Capacity & Nominal Voltage -->
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">AMR Capacity (Ah)</label>
+                            <input type="number" id="inCapacityAh" min="10" max="200" value="40" onchange="syncParams()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Nominal Bus Voltage</label>
+                            <select id="inNominalVolt" onchange="syncParams()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500">
+                                <option value="24" selected>24V DC System</option>
+                                <option value="48">48V DC System</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Charging Current & Charger Efficiency -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-400">Charge Current</span>
+                                <span id="lblChargeCurrent" class="font-mono font-bold text-sky-400">15 A</span>
+                            </div>
+                            <input type="range" id="inChargeCurrent" min="5" max="40" step="1" value="15" oninput="syncParams()" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-slate-400">Efficiency</span>
+                                <span id="lblEfficiency" class="font-mono font-bold text-emerald-400">92%</span>
+                            </div>
+                            <input type="range" id="inEfficiency" min="75" max="99" step="1" value="92" oninput="syncParams()" class="w-full">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Timestamped Mission Event Log -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex-1 flex flex-col min-h-[200px]">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2">
+                        <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300">Mission Event &amp; Interlock Log</span>
+                        <button onclick="clearEventLog()" class="text-[10px] font-mono text-slate-500 hover:text-slate-300 cursor-pointer">CLEAR</button>
+                    </div>
+                    <div id="eventLogList" class="flex-1 overflow-y-auto space-y-1.5 font-mono text-[11px] pr-1">
+                        <!-- Log items populated by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: System Architecture & Safety Notes (Section 3, 4, 6, 11) -->
+            <div id="tabPanelReport" class="hidden p-4 space-y-4 text-xs text-slate-300 leading-relaxed">
+                
+                <!-- Recommended Energy Flow (Section 4) -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">Recommended Energy Flow (Sec. 4)</h3>
+                    <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-[11px] space-y-2">
+                        <div>
+                            <span class="text-amber-400 font-bold block">1. Fixed Base Station Recharge:</span>
+                            <span class="text-slate-300">230V AC Outlet &rarr; Certified Isolated AC-DC Supply / Charger &rarr; TYSON Battery Bank</span>
+                        </div>
+                        <div class="border-t border-slate-800 pt-2">
+                            <span class="text-emerald-400 font-bold block">2. Mobile Field Charging Mission:</span>
+                            <span class="text-slate-300">TYSON Battery &rarr; Protected CC/CV DC-DC Charger &rarr; UR Arm Plug &rarr; Target AMR BMS</span>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400">
+                        Separating base AC replenishment from mobile DC-DC field transfer ensures galvanic isolation and matches the target AMR's exact chemistry and BMS charge profile.
+                    </p>
+                </div>
+
+                <!-- Critical Electrical Compatibility & Safety Warning (Section 6) -->
+                <div class="bg-amber-950/40 border border-amber-500/50 rounded-xl p-3.5 space-y-2">
+                    <div class="flex items-center gap-2 text-amber-400 font-bold">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <span>Critical Solar Controller Safety Note (Sec. 6)</span>
+                    </div>
+                    <p class="text-[11px] text-amber-100/90">
+                        <strong>Do NOT treat solar controller LOAD terminals as a battery charger output.</strong> Standard PWM solar controllers provide an unthrottled solid-state load switch without CC-CV regulation, current limiting, or BMS communication. Connecting a depleted AMR directly to LOAD can cause severe inrush current and hardware damage.
+                    </p>
+                    <p class="text-[11px] text-amber-100/90">
+                        Likewise, a fixed 24V AC-DC supply connected to PV terminals will not properly charge a 24V battery (which requires ~28.4V–28.8V absorption) unless explicitly supported by the manufacturer's manual. Use a <strong>dedicated regulated DC-DC battery charger</strong> between TYSON and the AMR.
+                    </p>
+                </div>
+
+                <!-- Hardware Subsystems Table (Section 3) -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">TYSON Subsystem Architecture</h3>
+                    <ul class="space-y-2 text-[11px]">
+                        <li class="border-b border-slate-800/80 pb-1.5">
+                            <strong class="text-white">Mobile Base (Husky-Class 4WD):</strong> Rugged skid-steer UGV with 3D LiDAR puck, GPS/RTK dome, safety laser scanner, and onboard mission computer.
+                        </li>
+                        <li class="border-b border-slate-800/80 pb-1.5">
+                            <strong class="text-white">Articulated Arm (UR-Series 6-DOF):</strong> Brushed aluminum links with cyan joint caps, wrist-mounted optical Vision Sensor, and high-current charging plug.
+                        </li>
+                        <li>
+                            <strong class="text-white">Safety &amp; Interlock Controller:</strong> Hardware interlock loop, DC contactor pre-charge, polarity/voltage verification, and hardwired E-Stop circuit.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Main 2.5D Isometric Canvas Simulation Engine -->
+    <script>
+        // =========================================================================
+        // 1. SIMULATION STATE & CONFIGURATION
+        // =========================================================================
+        const STATES = {
+            IDLE: 'IDLE',
+            LOW_BATTERY_REQUEST: 'LOW_BATTERY_REQUEST',
+            NAVIGATION: 'NAVIGATION',
+            ARM_CONNECTING: 'ARM_CONNECTING',
+            SAFETY_CHECK: 'SAFETY_CHECK',
+            CHARGING: 'CHARGING',
+            COMPLETE: 'COMPLETE',
+            ESTOP: 'ESTOP'
+        };
+
+        const sim = {
+            state: STATES.IDLE,
+            prevStateBeforePause: null,
+            paused: false,
+            cameraMode: 'iso', // 'iso' or 'closeup'
+            speed: 1,
+            simTimeSec: 0,
+            lastFrameTime: performance.now(),
+            oneSecAccumulator: 0,
+
+            // User-configurable parameters (Section 8)
+            startSoc: 18,
+            triggerSoc: 20,
+            targetSoc: 80,
+            capacityAh: 40,
+            nominalVoltage: 24,
+            chargeCurrent: 15,
+            efficiency: 0.92,
+
+            // Live telemetry
+            amrSoc: 18.0,
+            tysonSoc: 94.0,
+            liveVoltage: 24.0,
+            liveCurrent: 0.0,
+
+            // World coordinates (in isometric floor units: X = 0..1000, Y = 0..700)
+            basePos: { x: 180, y: 240 },
+            tyson: {
+                x: 235,
+                y: 240,
+                angle: 0,         // radians in floor space
+                wheelSpin: 0,
+                armExtend: 0.0,   // 0.0 = stowed, 1.0 = fully inserted into AMR port
+                visionActive: false
+            },
+            amr: {
+                x: 680,
+                y: 440,
+                angle: Math.PI,   // facing left towards incoming Tyson
+                wheelSpin: 0,
+                pulsePhase: 0
+            },
+
+            // Timers for state transitions
+            stateTimer: 0,
+            safetyChecksPassed: 0,
+            energyParticles: [],
+            waypoints: []
+        };
+
+        // =========================================================================
+        // 2. LOGGING & UI SYNCHRONIZATION
+        // =========================================================================
+        function logEvent(message, level = 'info') {
+            const list = document.getElementById('eventLogList');
+            const mins = String(Math.floor(sim.simTimeSec / 60)).padStart(2, '0');
+            const secs = String(Math.floor(sim.simTimeSec % 60)).padStart(2, '0');
+            const timeStr = `[${mins}:${secs}]`;
+
+            let colorClass = 'text-slate-300';
+            if (level === 'warn') colorClass = 'text-amber-400';
+            if (level === 'success') colorClass = 'text-emerald-400';
+            if (level === 'danger') colorClass = 'text-red-400 font-bold';
+            if (level === 'sky') colorClass = 'text-sky-400';
+
+            const item = document.createElement('div');
+            item.className = `leading-snug border-l-2 pl-2 py-0.5 ${
+                level === 'danger' ? 'border-red-500 bg-red-950/30' :
+                level === 'warn' ? 'border-amber-500' :
+                level === 'success' ? 'border-emerald-500' : 'border-slate-700'
+            }`;
+            item.innerHTML = `<span class="text-slate-500 mr-1.5">${timeStr}</span><span class="${colorClass}">${message}</span>`;
+            list.prepend(item);
+
+            // Keep log tidy
+            while (list.children.length > 60) {
+                list.removeChild(list.lastChild);
+            }
+        }
+
+        function clearEventLog() {
+            document.getElementById('eventLogList').innerHTML = '';
+        }
+
+        function switchRightTab(tab) {
+            const btnCtrl = document.getElementById('tabBtnControls');
+            const btnRep = document.getElementById('tabBtnReport');
+            const panelCtrl = document.getElementById('tabPanelControls');
+            const panelRep = document.getElementById('tabPanelReport');
+
+            if (tab === 'controls') {
+                btnCtrl.className = 'py-2.5 text-xs font-bold border-b-2 border-sky-500 text-sky-400 bg-slate-900/60 cursor-pointer';
+                btnRep.className = 'py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 cursor-pointer';
+                panelCtrl.classList.remove('hidden');
+                panelRep.classList.add('hidden');
+            } else {
+                btnRep.className = 'py-2.5 text-xs font-bold border-b-2 border-sky-500 text-sky-400 bg-slate-900/60 cursor-pointer';
+                btnCtrl.className = 'py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 cursor-pointer';
+                panelRep.classList.remove('hidden');
+                panelCtrl.classList.add('hidden');
+            }
+        }
+
+        function setCameraMode(mode) {
+            sim.cameraMode = mode;
+            const btnIso = document.getElementById('btnCamIso');
+            const btnClose = document.getElementById('btnCamCloseup');
+            const caption = document.getElementById('camCaption');
+
+            if (mode === 'iso') {
+                btnIso.className = 'px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer bg-sky-600 text-white shadow';
+                btnClose.className = 'px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer text-slate-400 hover:text-white';
+                caption.textContent = 'VIEW: ISOMETRIC FACTORY FLOOR (CONVEYOR ZONE B & 230V BASE DOCK)';
+            } else {
+                btnClose.className = 'px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer bg-sky-600 text-white shadow';
+                btnIso.className = 'px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer text-slate-400 hover:text-white';
+                caption.textContent = 'VIEW: CLOSE-UP END-EFFECTOR INSPECTION (UR ARM PLUG + OPTICAL VISION SENSOR)';
+            }
+        }
+
+        function syncParams() {
+            sim.startSoc = parseInt(document.getElementById('inStartSoc').value, 10);
+            sim.triggerSoc = parseInt(document.getElementById('inTriggerSoc').value, 10);
+            sim.targetSoc = parseInt(document.getElementById('inTargetSoc').value, 10);
+            sim.capacityAh = Math.max(5, parseFloat(document.getElementById('inCapacityAh').value) || 40);
+            sim.nominalVoltage = parseInt(document.getElementById('inNominalVolt').value, 10);
+            sim.chargeCurrent = parseFloat(document.getElementById('inChargeCurrent').value);
+            sim.efficiency = parseInt(document.getElementById('inEfficiency').value, 10) / 100;
+
+            document.getElementById('lblStartSoc').textContent = `${sim.startSoc}%`;
+            document.getElementById('lblTriggerSoc').textContent = `${sim.triggerSoc}%`;
+            document.getElementById('lblTargetSoc').textContent = `${sim.targetSoc}%`;
+            document.getElementById('lblChargeCurrent').textContent = `${sim.chargeCurrent} A`;
+            document.getElementById('lblEfficiency').textContent = `${Math.round(sim.efficiency * 100)}%`;
+
+            document.getElementById('hudTriggerLabel').textContent = `Trigger: ≤${sim.triggerSoc}%`;
+            document.getElementById('hudTargetLabel').textContent = `Target: ${sim.targetSoc}%`;
+
+            if (sim.state === STATES.IDLE) {
+                sim.amrSoc = sim.startSoc;
+                sim.liveVoltage = sim.nominalVoltage;
+            }
+            updateHud();
+        }
+
+        function setSpeed(mult) {
+            sim.speed = mult;
+            [1, 5, 20, 60].forEach(s => {
+                const btn = document.getElementById(`spd-${s}`);
+                if (s === mult) {
+                    btn.className = 'px-2 py-1 rounded bg-sky-600 text-white font-bold cursor-pointer';
+                } else {
+                    btn.className = 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
+                }
+            });
+        }
+
+        // =========================================================================
+        // 3. MISSION STATE MACHINE & ACTION HANDLERS
+        // =========================================================================
+        function transitionState(newState) {
+            if (sim.state === newState) return;
+            sim.state = newState;
+            sim.stateTimer = 0;
+
+            // Update stepper pills
+            document.querySelectorAll('.step-pill').forEach(el => {
+                el.className = 'step-pill flex-1 py-1 px-2 rounded text-center border border-slate-800 bg-slate-900 text-slate-500';
+            });
+            const activePill = document.getElementById(`step-${newState}`);
+            if (activePill) {
+                activePill.className = 'step-pill flex-1 py-1 px-2 rounded text-center border border-sky-400 bg-sky-500/25 text-sky-300 shadow-sm';
+            }
+
+            // Update header badge & LED
+            const badge = document.getElementById('stateBadgeText');
+            const led = document.getElementById('stateLed');
+            badge.textContent = newState.replace(/_/g, ' ');
+
+            const safetyCard = document.getElementById('safetyHudCard');
+            if (newState === STATES.SAFETY_CHECK || newState === STATES.CHARGING) {
+                safetyCard.classList.remove('hidden');
+            } else {
+                safetyCard.classList.add('hidden');
+            }
+
+            switch (newState) {
+                case STATES.IDLE:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+                    sim.liveCurrent = 0;
+                    sim.tyson.visionActive = false;
+                    logEvent('System in IDLE standby at 230V AC base station.', 'info');
+                    break;
+
+                case STATES.LOW_BATTERY_REQUEST:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
+                    logEvent(`AMR #04 reported LOW SOC (${sim.amrSoc.toFixed(1)}% ≤ ${sim.triggerSoc}%). Dispatch request queued.`, 'warn');
+                    break;
+
+                case STATES.NAVIGATION:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse';
+                    // Plan collision-free path from base station to AMR docking pose
+                    // Docking pose: 118 units in front of AMR's charging port
+                    const dockPose = { x: sim.amr.x - 118, y: sim.amr.y };
+                    sim.waypoints = [
+                        { x: 340, y: 240 },
+                        { x: 460, y: 440 },
+                        dockPose
+                    ];
+                    logEvent('TYSON undocked from base station. Navigating via LiDAR SLAM to AMR #04 docking pose.', 'sky');
+                    break;
+
+                case STATES.ARM_CONNECTING:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse';
+                    sim.tyson.visionActive = true;
+                    logEvent('Docking pose reached. Wrist Vision Sensor locked onto AMR charging port; UR arm extending plug.', 'sky');
+                    break;
+
+                case STATES.SAFETY_CHECK:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+                    sim.safetyChecksPassed = 0;
+                    resetSafetyChecklistUI();
+                    logEvent('Plug seated. Running 5-point hardware interlock & AMR BMS handshake verification...', 'warn');
+                    break;
+
+                case STATES.CHARGING:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+                    sim.liveCurrent = sim.chargeCurrent;
+                    logEvent(`Safety checks PASSED. DC contactor closed; charging AMR at ${sim.chargeCurrent}A (${sim.nominalVoltage}V bus).`, 'success');
+                    break;
+
+                case STATES.COMPLETE:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+                    sim.liveCurrent = 0;
+                    sim.tyson.visionActive = false;
+                    logEvent(`Target SOC (${sim.targetSoc}%) reached! Output isolated; retracting robotic arm connector.`, 'success');
+                    break;
+
+                case STATES.ESTOP:
+                    led.className = 'w-2.5 h-2.5 rounded-full bg-red-500 animate-ping';
+                    sim.liveCurrent = 0;
+                    sim.tyson.visionActive = false;
+                    document.getElementById('estopBanner').classList.remove('hidden');
+                    logEvent('EMERGENCY STOP TRIGGERED! All motion halted and DC charging contactor opened immediately.', 'danger');
+                    break;
+            }
+        }
+
+        function triggerLowSocMission() {
+            if (sim.state === STATES.ESTOP) {
+                logEvent('Cannot start mission while E-STOP is latched. Click Reset System first.', 'danger');
+                return;
+            }
+            sim.paused = false;
+            document.getElementById('btnPauseResume').textContent = 'Pause';
+            if (sim.amrSoc > sim.triggerSoc) {
+                sim.amrSoc = Math.min(sim.startSoc, sim.triggerSoc - 2);
+            }
+            transitionState(STATES.LOW_BATTERY_REQUEST);
+        }
+
+        function togglePause() {
+            if (sim.state === STATES.ESTOP) return;
+            sim.paused = !sim.paused;
+            const btn = document.getElementById('btnPauseResume');
+            btn.textContent = sim.paused ? 'Resume' : 'Pause';
+            logEvent(sim.paused ? 'Simulation PAUSED by operator.' : 'Simulation RESUMED.', 'warn');
+        }
+
+        function triggerEmergencyStop() {
+            sim.paused = false;
+            transitionState(STATES.ESTOP);
+            updateHud();
+        }
+
+        function resetSimulation() {
+            document.getElementById('estopBanner').classList.add('hidden');
+            sim.paused = false;
+            document.getElementById('btnPauseResume').textContent = 'Pause';
+
+            sim.amrSoc = sim.startSoc;
+            sim.tysonSoc = 94.0;
+            sim.liveVoltage = sim.nominalVoltage;
+            sim.liveCurrent = 0;
+
+            sim.tyson.x = 235;
+            sim.tyson.y = 240;
+            sim.tyson.angle = 0;
+            sim.tyson.armExtend = 0;
+            sim.tyson.visionActive = false;
+            sim.waypoints = [];
+            sim.energyParticles = [];
+            sim.simTimeSec = 0;
+
+            clearEventLog();
+            transitionState(STATES.IDLE);
+            updateHud();
+        }
+
+        function resetSafetyChecklistUI() {
+            const ids = ['chk-interlock', 'chk-polarity', 'chk-voltage', 'chk-temp', 'chk-bms'];
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                el.className = 'flex items-center justify-between text-slate-400';
+                el.querySelector('.status-tag').textContent = 'WAIT';
+            });
+            document.getElementById('safetyProgressText').textContent = '0/5';
+        }
+
+        function updateSafetyChecklistUI(count) {
+            const ids = ['chk-interlock', 'chk-polarity', 'chk-voltage', 'chk-temp', 'chk-bms'];
+            ids.forEach((id, idx) => {
+                const el = document.getElementById(id);
+                if (idx < count) {
+                    el.className = 'flex items-center justify-between text-emerald-400 font-bold';
+                    el.querySelector('.status-tag').textContent = 'PASS ✓';
+                } else if (idx === count) {
+                    el.className = 'flex items-center justify-between text-amber-300';
+                    el.querySelector('.status-tag').textContent = 'CHECKING...';
+                }
+            });
+            document.getElementById('safetyProgressText').textContent = `${count}/5`;
+        }
+
+        // =========================================================================
+        // 4. SIMULATION STEP & KINEMATICS UPDATE
+        // =========================================================================
+        function updateSimulation(dtReal) {
+            if (sim.paused || sim.state === STATES.ESTOP) return;
+
+            const dt = dtReal * sim.speed;
+            sim.simTimeSec += dt;
+            sim.stateTimer += dt;
+            sim.amr.pulsePhase += dtReal * 4;
+
+            // 1-second discrete SOC step accumulator (matching Section 8 model)
+            sim.oneSecAccumulator += dt;
+            while (sim.oneSecAccumulator >= 1.0) {
+                sim.oneSecAccumulator -= 1.0;
+                stepOneSecondEnergy();
+            }
+
+            // State-specific kinematics and transitions
+            switch (sim.state) {
+                case STATES.IDLE:
+                    // Gentle ambient drain while AMR operates on floor
+                    if (sim.amrSoc <= sim.triggerSoc && sim.tyson.x < 260) {
+                        // Wait for manual trigger or auto-detect if user lowers threshold
+                    }
+                    // Keep Tyson parked at home base
+                    if (Math.hypot(sim.tyson.x - 235, sim.tyson.y - 240) > 2) {
+                        moveTysonToward(235, 240, dtReal * 110);
+                    } else {
+                        sim.tyson.angle = 0;
+                    }
+                    break;
+
+                case STATES.LOW_BATTERY_REQUEST:
+                    if (sim.stateTimer >= 1.4) {
+                        transitionState(STATES.NAVIGATION);
+                    }
+                    break;
+
+                case STATES.NAVIGATION:
+                    if (sim.waypoints.length > 0) {
+                        const wp = sim.waypoints[0];
+                        const arrived = moveTysonToward(wp.x, wp.y, dtReal * 135);
+                        if (arrived) {
+                            sim.waypoints.shift();
+                        }
+                    } else {
+                        // Align angle cleanly facing AMR port (0 rad = pointing right)
+                        sim.tyson.angle = 0;
+                        transitionState(STATES.ARM_CONNECTING);
+                    }
+                    break;
+
+                case STATES.ARM_CONNECTING:
+                    // Smoothly unfold UR-style robotic arm from 0.0 to 1.0
+                    sim.tyson.armExtend = Math.min(1.0, sim.tyson.armExtend + dtReal * 0.55);
+                    if (sim.tyson.armExtend >= 1.0 && sim.stateTimer >= 2.2) {
+                        transitionState(STATES.SAFETY_CHECK);
+                    }
+                    break;
+
+                case STATES.SAFETY_CHECK:
+                    const stepChecks = Math.min(5, Math.floor(sim.stateTimer / 0.45));
+                    if (stepChecks > sim.safetyChecksPassed) {
+                        sim.safetyChecksPassed = stepChecks;
+                        updateSafetyChecklistUI(sim.safetyChecksPassed);
+                    }
+                    if (sim.safetyChecksPassed >= 5 && sim.stateTimer >= 2.6) {
+                        transitionState(STATES.CHARGING);
+                    }
+                    break;
+
+                case STATES.CHARGING:
+                    // Spawn glowing energy transfer particles along arm cable
+                    if (Math.random() < 0.45) {
+                        sim.energyParticles.push({ t: 0 });
+                    }
+                    if (sim.amrSoc >= sim.targetSoc) {
+                        sim.amrSoc = sim.targetSoc;
+                        transitionState(STATES.COMPLETE);
+                    }
+                    break;
+
+                case STATES.COMPLETE:
+                    // Retract robotic arm first, then return to home base
+                    if (sim.tyson.armExtend > 0) {
+                        sim.tyson.armExtend = Math.max(0, sim.tyson.armExtend - dtReal * 0.65);
+                    } else if (sim.stateTimer >= 2.0) {
+                        if (sim.waypoints.length === 0 && Math.hypot(sim.tyson.x - 235, sim.tyson.y - 240) > 5) {
+                            sim.waypoints = [
+                                { x: 460, y: 440 },
+                                { x: 340, y: 240 },
+                                { x: 235, y: 240 }
+                            ];
+                            logEvent('Arm stowed safely. TYSON returning to 230V AC base station.', 'sky');
+                        }
+                        if (sim.waypoints.length > 0) {
+                            const wp = sim.waypoints[0];
+                            if (moveTysonToward(wp.x, wp.y, dtReal * 135)) {
+                                sim.waypoints.shift();
+                            }
+                        } else {
+                            sim.tyson.angle = 0;
+                            transitionState(STATES.IDLE);
+                        }
+                    }
+                    break;
+            }
+
+            // Update energy flow particles
+            for (let i = sim.energyParticles.length - 1; i >= 0; i--) {
+                sim.energyParticles[i].t += dtReal * 1.6;
+                if (sim.energyParticles[i].t >= 1) {
+                    sim.energyParticles.splice(i, 1);
+                }
+            }
+
+            updateHud();
+        }
+
+        function stepOneSecondEnergy() {
+            if (sim.state === STATES.CHARGING) {
+                // Simplified 1-second SOC integration (Section 8)
+                // dSOC(%) = (I * eff * (1/3600) / Capacity_Ah) * 100
+                const addedAh = (sim.chargeCurrent * sim.efficiency) / 3600;
+                const dSoc = (addedAh / sim.capacityAh) * 100;
+                sim.amrSoc = Math.min(sim.targetSoc, sim.amrSoc + dSoc);
+
+                // Proportional drain on Tyson's larger 80Ah source battery bank
+                const tysonDrainAh = sim.chargeCurrent / 3600;
+                sim.tysonSoc = Math.max(10, sim.tysonSoc - (tysonDrainAh / 80) * 100);
+
+                // Illustrative bus voltage rise during charge
+                sim.liveVoltage = sim.nominalVoltage * (0.96 + (sim.amrSoc / 100) * 0.14);
+                sim.liveCurrent = sim.chargeCurrent;
+            } else {
+                sim.liveCurrent = 0;
+                sim.liveVoltage = sim.nominalVoltage * (0.93 + (sim.amrSoc / 100) * 0.10);
+            }
+        }
+
+        function moveTysonToward(tx, ty, stepDist) {
+            const dx = tx - sim.tyson.x;
+            const dy = ty - sim.tyson.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= stepDist) {
+                sim.tyson.x = tx;
+                sim.tyson.y = ty;
+                return true;
+            }
+            sim.tyson.angle = Math.atan2(dy, dx);
+            sim.tyson.x += (dx / dist) * stepDist;
+            sim.tyson.y += (dy / dist) * stepDist;
+            sim.tyson.wheelSpin += stepDist * 0.12;
+            return false;
+        }
+
+        function updateHud() {
+            const mins = String(Math.floor(sim.simTimeSec / 60)).padStart(2, '0');
+            const secs = String(Math.floor(sim.simTimeSec % 60)).padStart(2, '0');
+            document.getElementById('hudSimClock').textContent = `T+ ${mins}:${secs}`;
+
+            const amrSocEl = document.getElementById('hudAmrSoc');
+            const amrBarEl = document.getElementById('hudAmrSocBar');
+            amrSocEl.textContent = `${sim.amrSoc.toFixed(1)}%`;
+            amrBarEl.style.width = `${sim.amrSoc}%`;
+
+            if (sim.amrSoc <= sim.triggerSoc) {
+                amrSocEl.className = 'font-mono font-extrabold text-red-400 text-sm';
+                amrBarEl.className = 'h-full bg-red-500 transition-all duration-150';
+            } else if (sim.state === STATES.CHARGING || sim.amrSoc >= sim.targetSoc) {
+                amrSocEl.className = 'font-mono font-extrabold text-emerald-400 text-sm';
+                amrBarEl.className = 'h-full bg-emerald-400 transition-all duration-150';
+            } else {
+                amrSocEl.className = 'font-mono font-extrabold text-amber-400 text-sm';
+                amrBarEl.className = 'h-full bg-amber-400 transition-all duration-150';
+            }
+
+            document.getElementById('hudTysonSoc').textContent = `${sim.tysonSoc.toFixed(1)}%`;
+            document.getElementById('hudTysonSocBar').style.width = `${sim.tysonSoc}%`;
+
+            const powerW = sim.liveVoltage * sim.liveCurrent;
+            document.getElementById('hudVoltage').textContent = `${sim.liveVoltage.toFixed(1)} V`;
+            document.getElementById('hudCurrent').textContent = `${sim.liveCurrent.toFixed(1)} A`;
+            document.getElementById('hudPower').textContent = `${Math.round(powerW)} W`;
+
+            // Estimated Remaining Time
+            const etaEl = document.getElementById('hudEta');
+            if (sim.amrSoc >= sim.targetSoc) {
+                etaEl.textContent = 'DONE';
+            } else if (sim.state === STATES.CHARGING && sim.liveCurrent > 0) {
+                const remAh = ((sim.targetSoc - sim.amrSoc) / 100) * sim.capacityAh;
+                const remSec = (remAh / (sim.liveCurrent * sim.efficiency)) * 3600;
+                const m = Math.floor(remSec / 60);
+                const s = Math.floor(remSec % 60);
+                etaEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            } else {
+                etaEl.textContent = '--:--';
+            }
+        }
+
+        // =========================================================================
+        // 5. 2.5D ISOMETRIC RENDERER (INSPIRED BY ALL 4 REFERENCE IMAGES)
+        // =========================================================================
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Isometric projection helper (World X, Y, Z -> Screen X, Y)
+        function isoProject(wx, wy, wz = 0) {
+            // Standard 2:1 isometric projection
+            const isoX = (wx - wy) * 0.866;
+            const isoY = (wx + wy) * 0.46 - wz;
+            return { x: isoX, y: isoY };
+        }
+
+        // Helper to draw an extruded 3D isometric box
+        function drawIsoBox(cx, cy, cz, lenX, lenY, heightZ, colors) {
+            const hx = lenX / 2;
+            const hy = lenY / 2;
+
+            const p000 = isoProject(cx - hx, cy - hy, cz);
+            const p100 = isoProject(cx + hx, cy - hy, cz);
+            const p110 = isoProject(cx + hx, cy + hy, cz);
+            const p010 = isoProject(cx - hx, cy + hy, cz);
+
+            const p001 = isoProject(cx - hx, cy - hy, cz + heightZ);
+            const p101 = isoProject(cx + hx, cy - hy, cz + heightZ);
+            const p111 = isoProject(cx + hx, cy + hy, cz + heightZ);
+            const p011 = isoProject(cx - hx, cy + hy, cz + heightZ);
+
+            // Top Face
+            ctx.beginPath();
+            ctx.moveTo(p001.x, p001.y);
+            ctx.lineTo(p101.x, p101.y);
+            ctx.lineTo(p111.x, p111.y);
+            ctx.lineTo(p011.x, p011.y);
+            ctx.closePath();
+            ctx.fillStyle = colors.top;
+            ctx.fill();
+            if (colors.stroke) {
+                ctx.strokeStyle = colors.stroke;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            // Right/Front-Right Face (+X)
+            ctx.beginPath();
+            ctx.moveTo(p100.x, p100.y);
+            ctx.lineTo(p110.x, p110.y);
+            ctx.lineTo(p111.x, p111.y);
+            ctx.lineTo(p101.x, p101.y);
+            ctx.closePath();
+            ctx.fillStyle = colors.right;
+            ctx.fill();
+            if (colors.stroke) ctx.stroke();
+
+            // Left/Front-Left Face (+Y)
+            ctx.beginPath();
+            ctx.moveTo(p010.x, p010.y);
+            ctx.lineTo(p110.x, p110.y);
+            ctx.lineTo(p111.x, p111.y);
+            ctx.lineTo(p011.x, p011.y);
+            ctx.closePath();
+            ctx.fillStyle = colors.left;
+            ctx.fill();
+            if (colors.stroke) ctx.stroke();
+        }
+
+        function resizeCanvas() {
+            const wrapper = document.getElementById('canvasWrapper');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = wrapper.clientWidth * dpr;
+            canvas.height = wrapper.clientHeight * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        // Main Render Entry Point
+        function renderScene() {
+            const wrapper = document.getElementById('canvasWrapper');
+            const W = wrapper.clientWidth;
+            const H = wrapper.clientHeight;
+
+            ctx.clearRect(0, 0, W, H);
+
+            if (sim.cameraMode === 'closeup') {
+                renderCloseupInspectionView(W, H);
+                return;
+            }
+
+            // Industrial light-gray background tone (inspired by Image 1 Gazebo/Isaac floor)
+            ctx.fillStyle = '#dfe5ec';
+            ctx.fillRect(0, 0, W, H);
+
+            ctx.save();
+            // Center isometric world nicely inside viewport
+            const scale = Math.min(W / 1150, H / 680);
+            ctx.translate(W * 0.48, H * 0.14);
+            ctx.scale(scale, scale);
+
+            drawWarehouseFloor();
+            drawBackgroundConveyorsAndRacks();
+            drawFixedWallChargingStation();
+            drawPlannedNavigationPath();
+
+            // Depth-sort TYSON and Target AMR by (x + y) so overlapping renders accurately
+            const entities = [
+                { type: 'tyson', depth: sim.tyson.x + sim.tyson.y },
+                { type: 'amr', depth: sim.amr.x + sim.amr.y }
+            ].sort((a, b) => a.depth - b.depth);
+
+            entities.forEach(ent => {
+                if (ent.type === 'tyson') drawTysonRobot();
+                else drawTargetAmr();
+            });
+
+            drawEnergyTransferParticles();
+            ctx.restore();
+        }
+
+        // 1. Warehouse Epoxy Floor, Grid, Safety Hatches & Staging Circles (Image 1)
+        function drawWarehouseFloor() {
+            const minX = 40, maxX = 940;
+            const minY = 60, maxY = 640;
+
+            // Main floor slab
+            const c0 = isoProject(minX, minY, 0);
+            const c1 = isoProject(maxX, minY, 0);
+            const c2 = isoProject(maxX, maxY, 0);
+            const c3 = isoProject(minX, maxY, 0);
+
+            ctx.beginPath();
+            ctx.moveTo(c0.x, c0.y);
+            ctx.lineTo(c1.x, c1.y);
+            ctx.lineTo(c2.x, c2.y);
+            ctx.lineTo(c3.x, c3.y);
+            ctx.closePath();
+            ctx.fillStyle = '#eef2f6';
+            ctx.fill();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Epoxied Floor Tiles Grid
+            ctx.strokeStyle = '#d8e0e8';
+            ctx.lineWidth = 1;
+            for (let gx = minX; gx <= maxX; gx += 60) {
+                const pA = isoProject(gx, minY, 0);
+                const pB = isoProject(gx, maxY, 0);
+                ctx.beginPath();
+                ctx.moveTo(pA.x, pA.y);
+                ctx.lineTo(pB.x, pB.y);
+                ctx.stroke();
+            }
+            for (let gy = minY; gy <= maxY; gy += 60) {
+                const pA = isoProject(minX, gy, 0);
+                const pB = isoProject(maxX, gy, 0);
+                ctx.beginPath();
+                ctx.moveTo(pA.x, pA.y);
+                ctx.lineTo(pB.x, pB.y);
+                ctx.stroke();
+            }
+
+            // Cyan/Teal Floor Staging Circles & Black/White Hatched Zones (Image 1)
+            drawStagingZone(235, 240, 'TYSON BASE');
+            drawStagingZone(680, 440, 'AMR DOCK ZONE');
+            drawStagingZone(460, 520, 'STAGING B2');
+
+            // Safety Walkway Lane Lines
+            const laneStart = isoProject(330, 140, 0);
+            const laneEnd = isoProject(330, 590, 0);
+            ctx.save();
+            ctx.setLineDash([12, 8]);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(laneStart.x, laneStart.y);
+            ctx.lineTo(laneEnd.x, laneEnd.y);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawStagingZone(wx, wy, label) {
+            const center = isoProject(wx, wy, 0.5);
+            // Hatched boundary box
+            const b0 = isoProject(wx - 65, wy - 55, 0.5);
+            const b1 = isoProject(wx + 65, wy - 55, 0.5);
+            const b2 = isoProject(wx + 65, wy + 55, 0.5);
+            const b3 = isoProject(wx - 65, wy + 55, 0.5);
+
+            ctx.save();
+            ctx.setLineDash([7, 5]);
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(b0.x, b0.y);
+            ctx.lineTo(b1.x, b1.y);
+            ctx.lineTo(b2.x, b2.y);
+            ctx.lineTo(b3.x, b3.y);
+            ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+
+            // Cyan/Teal Isometric Disc (Image 1)
+            ctx.beginPath();
+            ctx.ellipse(center.x, center.y, 44, 23, 0, 0, Math.PI * 2);
+            ctx.fillStyle = '#0d9488';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#1e293b';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.ellipse(center.x, center.y, 33, 17, 0, 0, Math.PI * 2);
+            ctx.fillStyle = '#2dd4bf';
+            ctx.fill();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 9px JetBrains Mono';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, center.x, center.y + 3);
+        }
+
+        // 2. Background Warehouse Racking & Green Roller Conveyors (Image 1)
+        function drawBackgroundConveyorsAndRacks() {
+            // Back Industrial Wall & Yellow Safety Fencing
+            const w0 = isoProject(40, 60, 0);
+            const w1 = isoProject(940, 60, 0);
+            const w2 = isoProject(940, 60, 145);
+            const w3 = isoProject(40, 60, 145);
+
+            ctx.beginPath();
+            ctx.moveTo(w0.x, w0.y);
+            ctx.lineTo(w1.x, w1.y);
+            ctx.lineTo(w2.x, w2.y);
+            ctx.lineTo(w3.x, w3.y);
+            ctx.closePath();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fill();
+
+            // Warehouse Pallet Racking Uprights & Orange Beams
+            for (let rx = 430; rx <= 880; rx += 110) {
+                drawIsoBox(rx, 80, 0, 12, 18, 135, { top: '#475569', right: '#334155', left: '#1e293b' });
+                if (rx < 880) {
+                    drawIsoBox(rx + 55, 80, 58, 108, 14, 7, { top: '#fb923c', right: '#ea580c', left: '#c2410c' });
+                    drawIsoBox(rx + 55, 80, 112, 108, 14, 7, { top: '#fb923c', right: '#ea580c', left: '#c2410c' });
+                }
+            }
+
+            // Green Roller Conveyor Lines with Blue & Yellow Cargo Totes (Image 1)
+            const conveyorXs = [480, 610, 740, 860];
+            conveyorXs.forEach((cx, idx) => {
+                // Steel legs
+                drawIsoBox(cx - 18, 125, 0, 6, 6, 30, { top: '#64748b', right: '#475569', left: '#334155' });
+                drawIsoBox(cx + 18, 125, 0, 6, 6, 30, { top: '#64748b', right: '#475569', left: '#334155' });
+                drawIsoBox(cx - 18, 225, 0, 6, 6, 30, { top: '#64748b', right: '#475569', left: '#334155' });
+                drawIsoBox(cx + 18, 225, 0, 6, 6, 30, { top: '#64748b', right: '#475569', left: '#334155' });
+
+                // Green conveyor bed
+                drawIsoBox(cx, 175, 30, 44, 120, 8, {
+                    top: '#22c55e',
+                    right: '#16a34a',
+                    left: '#15803d',
+                    stroke: '#14532d'
+                });
+
+                // Cargo boxes on conveyors (Blue & Yellow totes like Image 1)
+                if (idx === 1) {
+                    drawIsoBox(cx, 165, 38, 26, 26, 34, {
+                        top: '#facc15',
+                        right: '#eab308',
+                        left: '#ca8a04',
+                        stroke: '#854d0e'
+                    });
+                } else if (idx === 2) {
+                    drawIsoBox(cx, 180, 38, 34, 48, 32, {
+                        top: '#3b82f6',
+                        right: '#2563eb',
+                        left: '#1d4ed8',
+                        stroke: '#1e3a8a'
+                    });
+                }
+            });
+        }
+
+        // 3. Fixed Wall 230V AC Outlet & White/Black AgileX-Style Base Charging Dock (Image 2)
+        function drawFixedWallChargingStation() {
+            // Left Wall Segment
+            const wl0 = isoProject(40, 60, 0);
+            const wl1 = isoProject(40, 360, 0);
+            const wl2 = isoProject(40, 360, 145);
+            const wl3 = isoProject(40, 60, 145);
+
+            ctx.beginPath();
+            ctx.moveTo(wl0.x, wl0.y);
+            ctx.lineTo(wl1.x, wl1.y);
+            ctx.lineTo(wl2.x, wl2.y);
+            ctx.lineTo(wl3.x, wl3.y);
+            ctx.closePath();
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fill();
+            ctx.strokeStyle = '#94a3b8';
+            ctx.stroke();
+
+            // 230V AC Wall Socket Box
+            drawIsoBox(46, 200, 52, 6, 22, 24, {
+                top: '#ffffff',
+                right: '#cbd5e1',
+                left: '#94a3b8',
+                stroke: '#475569'
+            });
+
+            // White & Black Sloped Base Charging Station (Inspired by Image 2)
+            drawIsoBox(125, 240, 0, 52, 56, 56, {
+                top: '#f8fafc',
+                right: '#e2e8f0',
+                left: '#cbd5e1',
+                stroke: '#334155'
+            });
+            // Front black docking coupler snout
+            drawIsoBox(160, 240, 12, 22, 24, 22, {
+                top: '#334155',
+                right: '#1e293b',
+                left: '#0f172a',
+                stroke: '#020617'
+            });
+
+            // Black 230V AC Power Cord from Wall Socket to Base Dock
+            const pSocket = isoProject(49, 200, 56);
+            const pDockBack = isoProject(100, 232, 20);
+            ctx.beginPath();
+            ctx.moveTo(pSocket.x, pSocket.y);
+            ctx.bezierCurveTo(pSocket.x - 10, pSocket.y + 45, pDockBack.x - 25, pDockBack.y + 20, pDockBack.x, pDockBack.y);
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+
+            // Label
+            const lblPos = isoProject(115, 240, 74);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 10px JetBrains Mono';
+            ctx.textAlign = 'center';
+            ctx.fillText('230V AC BASE DOCK', lblPos.x, lblPos.y);
+        }
+
+        // 4. Planned Trajectory Line & LiDAR Sweep
+        function drawPlannedNavigationPath() {
+            if (sim.state === STATES.NAVIGATION && sim.waypoints.length > 0) {
+                const start = isoProject(sim.tyson.x, sim.tyson.y, 4);
+                ctx.save();
+                ctx.setLineDash([8, 6]);
+                ctx.strokeStyle = '#0284c7';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(start.x, start.y);
+                sim.waypoints.forEach(wp => {
+                    const p = isoProject(wp.x, wp.y, 4);
+                    ctx.lineTo(p.x, p.y);
+                });
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // 5. Target AMR Unit (AgileX / Red-Roller Conveyor AMR inspired by Images 1 & 2)
+        function drawTargetAmr() {
+            const { x, y } = sim.amr;
+
+            // Ground shadow
+            const sh = isoProject(x, y, 0);
+            ctx.beginPath();
+            ctx.ellipse(sh.x, sh.y + 4, 58, 30, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+            ctx.fill();
+
+            // 4 Industrial Hub Wheels
+            const wheelOffsets = [
+                { dx: -30, dy: -26 }, { dx: 30, dy: -26 },
+                { dx: -30, dy: 26 },  { dx: 30, dy: 26 }
+            ];
+            wheelOffsets.forEach(w => {
+                const wp = isoProject(x + w.dx, y + w.dy, 10);
+                ctx.beginPath();
+                ctx.ellipse(wp.x, wp.y, 12, 9, -0.3, 0, Math.PI * 2);
+                ctx.fillStyle = '#1e293b';
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(wp.x, wp.y, 6, 4.5, -0.3, 0, Math.PI * 2);
+                ctx.fillStyle = '#94a3b8';
+                ctx.fill();
+            });
+
+            // Main White & Dark-Gray AMR Chassis (Image 1 & Image 2)
+            drawIsoBox(x, y, 10, 86, 56, 26, {
+                top: '#f8fafc',
+                right: '#e2e8f0',
+                left: '#cbd5e1',
+                stroke: '#475569'
+            });
+
+            // Status LED Strip along side of AMR
+            let ledColor = '#38bdf8';
+            if (sim.amrSoc <= sim.triggerSoc && sim.state !== STATES.CHARGING) {
+                ledColor = Math.sin(sim.amr.pulsePhase * 2) > 0 ? '#ef4444' : '#991b1b';
+            } else if (sim.state === STATES.CHARGING) {
+                ledColor = Math.sin(sim.amr.pulsePhase) > 0 ? '#10b981' : '#059669';
+            } else if (sim.amrSoc >= sim.targetSoc) {
+                ledColor = '#10b981';
+            }
+            drawIsoBox(x, y + 28.5, 18, 74, 2, 4, {
+                top: ledColor,
+                right: ledColor,
+                left: ledColor
+            });
+
+            // Red-Roller Top Conveyor Deck (Image 1)
+            drawIsoBox(x, y, 36, 82, 52, 10, {
+                top: '#94a3b8',
+                right: '#64748b',
+                left: '#475569',
+                stroke: '#334155'
+            });
+            for (let rx = -32; rx <= 32; rx += 12) {
+                drawIsoBox(x + rx, y, 45, 5, 46, 4, {
+                    top: '#ef4444',
+                    right: '#dc2626',
+                    left: '#b91c1c'
+                });
+            }
+
+            // Side-Mounted Charging Port Receptacle (Facing -X toward Tyson)
+            drawIsoBox(x - 45, y, 18, 8, 18, 14, {
+                top: '#1e293b',
+                right: '#0f172a',
+                left: '#334155',
+                stroke: '#020617'
+            });
+            // Port receptacle ring
+            const portPos = isoProject(x - 49, y, 25);
+            ctx.beginPath();
+            ctx.arc(portPos.x, portPos.y, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = sim.state === STATES.CHARGING ? '#10b981' : '#38bdf8';
+            ctx.fill();
+
+            // Floating SOC Tag above AMR
+            const tagPos = isoProject(x, y, 72);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.beginPath();
+            ctx.roundRect(tagPos.x - 44, tagPos.y - 16, 88, 22, 6);
+            ctx.fill();
+            ctx.strokeStyle = ledColor;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 10px JetBrains Mono';
+            ctx.textAlign = 'center';
+            ctx.fillText(`AMR #04: ${sim.amrSoc.toFixed(0)}%`, tagPos.x, tagPos.y - 2);
+        }
+
+        // 6. TYSON Mobile Charging Robot (Husky A200 Chassis + UR Arm + Vision Sensor, Images 3 & 4)
+        function drawTysonRobot() {
+            const { x, y, armExtend, visionActive } = sim.tyson;
+
+            // LiDAR Scanning Arcs during Navigation
+            if (sim.state === STATES.NAVIGATION) {
+                const lidarOrigin = isoProject(x + 35, y, 24);
+                ctx.save();
+                ctx.beginPath();
+                ctx.ellipse(lidarOrigin.x, lidarOrigin.y, 85, 45, 0, -0.7, 0.7);
+                ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Ground shadow
+            const sh = isoProject(x, y, 0);
+            ctx.beginPath();
+            ctx.ellipse(sh.x, sh.y + 5, 64, 34, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+            ctx.fill();
+
+            // 4 Rugged Off-Road Treaded Tires (Husky A200 style, Image 4)
+            const tireOffsets = [
+                { dx: -32, dy: -31 }, { dx: 32, dy: -31 },
+                { dx: -32, dy: 31 },  { dx: 32, dy: 31 }
+            ];
+            tireOffsets.forEach(t => {
+                const tp = isoProject(x + t.dx, y + t.dy, 13);
+                ctx.beginPath();
+                ctx.ellipse(tp.x, tp.y, 16, 12, -0.25, 0, Math.PI * 2);
+                ctx.fillStyle = '#0f172a';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#334155';
+                ctx.stroke();
+                // Yellow/gray wheel hub
+                ctx.beginPath();
+                ctx.ellipse(tp.x, tp.y, 6, 4.5, -0.25, 0, Math.PI * 2);
+                ctx.fillStyle = '#eab308';
+                ctx.fill();
+            });
+
+            // Yellow Lower UGV Core Body (Image 4)
+            drawIsoBox(x, y, 12, 82, 48, 22, {
+                top: '#facc15',
+                right: '#eab308',
+                left: '#ca8a04',
+                stroke: '#713f12'
+            });
+
+            // Black Top Mounting Deck Plate (Image 4)
+            drawIsoBox(x, y, 34, 92, 56, 6, {
+                top: '#1e293b',
+                right: '#0f172a',
+                left: '#020617',
+                stroke: '#334155'
+            });
+
+            // Rear Aluminum Sensor Mast + 3D LiDAR Puck + White GPS Dome (Image 4)
+            drawIsoBox(x - 32, y - 18, 40, 5, 5, 52, { top: '#64748b', right: '#334155', left: '#1e293b' });
+            drawIsoBox(x - 32, y + 18, 40, 5, 5, 52, { top: '#64748b', right: '#334155', left: '#1e293b' });
+            drawIsoBox(x - 32, y, 88, 6, 42, 5, { top: '#475569', right: '#334155', left: '#1e293b' });
+            // Onboard Control Laptop Shelf
+            drawIsoBox(x - 28, y, 64, 18, 26, 3, { top: '#94a3b8', right: '#475569', left: '#334155' });
+            // 3D LiDAR Cylinder on top of mast
+            const lidarTop = isoProject(x - 32, y + 8, 98);
+            ctx.beginPath();
+            ctx.ellipse(lidarTop.x, lidarTop.y, 8, 5, 0, 0, Math.PI * 2);
+            ctx.fillStyle = '#10b981';
+            ctx.fill();
+            // White GPS Dome
+            const gpsTop = isoProject(x - 32, y - 12, 97);
+            ctx.beginPath();
+            ctx.ellipse(gpsTop.x, gpsTop.y, 9, 5.5, 0, 0, Math.PI * 2);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fill();
+
+            // Articulated UR-Style Robotic Arm (Silver links + Cyan joint caps, Images 3 & 4)
+            drawUrRoboticArm(x + 22, y, 40, armExtend, visionActive);
+
+            // Floating TYSON Label
+            const lblPos = isoProject(x - 15, y, 114);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.beginPath();
+            ctx.roundRect(lblPos.x - 42, lblPos.y - 14, 84, 20, 6);
+            ctx.fill();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+
+            ctx.fillStyle = '#38bdf8';
+            ctx.font = 'bold 10px JetBrains Mono';
+            ctx.textAlign = 'center';
+            ctx.fillText('TYSON UGV', lblPos.x, lblPos.y - 1);
+        }
+
+        // UR-Style 6-DOF Arm Kinematics & End-Effector Rendering
+        function drawUrRoboticArm(bx, by, bz, extend, visionActive) {
+            // Base turret pedestal
+            const pBase = isoProject(bx, by, bz);
+            const pShoulder = isoProject(bx, by, bz + 16);
+
+            // Interpolate joint angles between stowed (extend=0) and docked (extend=1)
+            const reachX = 14 + extend * 38;
+            const elbowZ = 44 - extend * 18;
+            const pElbow = isoProject(bx + reachX * 0.45, by - (1 - extend) * 14, bz + elbowZ);
+            const pWrist = isoProject(bx + reachX * 0.85, by, bz + 26 - extend * 15);
+            const pPlugTip = isoProject(bx + reachX + 12, by, bz + 25 - extend * 15);
+
+            // Thick black flexible power cable routed from Tyson deck to wrist plug (Image 3)
+            const pDeckCable = isoProject(bx - 16, by + 10, bz + 2);
+            ctx.beginPath();
+            ctx.moveTo(pDeckCable.x, pDeckCable.y);
+            ctx.bezierCurveTo(pDeckCable.x + 10, pDeckCable.y + 22, pWrist.x - 12, pWrist.y + 24, pWrist.x, pWrist.y + 4);
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+
+            // Upper Arm Link (Brushed Silver)
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(pShoulder.x, pShoulder.y);
+            ctx.lineTo(pElbow.x, pElbow.y);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 9;
+            ctx.stroke();
+
+            // Forearm Link (Brushed Silver)
+            ctx.beginPath();
+            ctx.moveTo(pElbow.x, pElbow.y);
+            ctx.lineTo(pWrist.x, pWrist.y);
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 7.5;
+            ctx.stroke();
+
+            // Cyan/Light-Blue UR Joint Caps (Images 3 & 4)
+            [pBase, pShoulder, pElbow, pWrist].forEach((pt, idx) => {
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, idx < 2 ? 6.5 : 5.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fill();
+                ctx.strokeStyle = '#0284c7';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            });
+
+            // Wrist Vision Sensor / Camera Module (Image 3)
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(pWrist.x - 5, pWrist.y - 12, 10, 7);
+            ctx.fillStyle = '#0ea5e9';
+            ctx.fillRect(pWrist.x + 3, pWrist.y - 10, 3, 4);
+
+            // Optical Vision Alignment Cone (Image 3 inspection beam)
+            if (visionActive) {
+                const targetPort = isoProject(sim.amr.x - 49, sim.amr.y, 25);
+                ctx.beginPath();
+                ctx.moveTo(pWrist.x + 5, pWrist.y - 8);
+                ctx.lineTo(targetPort.x, targetPort.y - 9);
+                ctx.lineTo(targetPort.x, targetPort.y + 9);
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(45, 212, 191, 0.25)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(45, 212, 191, 0.75)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            // Black Charging Plug Gun
+            ctx.beginPath();
+            ctx.moveTo(pWrist.x, pWrist.y);
+            ctx.lineTo(pPlugTip.x, pPlugTip.y);
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 7;
+            ctx.stroke();
+        }
+
+        // 7. Animated Glowing Energy Transfer Particles (During CHARGING state)
+        function drawEnergyTransferParticles() {
+            if (sim.state !== STATES.CHARGING) return;
+
+            const pStart = isoProject(sim.tyson.x - 10, sim.tyson.y, 38);
+            const pMid = isoProject(sim.tyson.x + 48, sim.tyson.y, 30);
+            const pEnd = isoProject(sim.amr.x - 45, sim.amr.y, 25);
+
+            sim.energyParticles.forEach(pt => {
+                let px, py;
+                if (pt.t < 0.5) {
+                    const u = pt.t * 2;
+                    px = pStart.x + (pMid.x - pStart.x) * u;
+                    py = pStart.y + (pMid.y - pStart.y) * u;
+                } else {
+                    const u = (pt.t - 0.5) * 2;
+                    px = pMid.x + (pEnd.x - pMid.x) * u;
+                    py = pMid.y + (pEnd.y - pMid.y) * u;
+                }
+
+                ctx.beginPath();
+                ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#34d399';
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(px, py, 8, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(52, 211, 153, 0.35)';
+                ctx.fill();
+            });
+        }
+
+        // =========================================================================
+        // 6. CLOSE-UP END-EFFECTOR & VISION SENSOR INSPECTION VIEW (IMAGE 3)
+        // =========================================================================
+        function renderCloseupInspectionView(W, H) {
+            // Laboratory/Factory neutral backdrop inspired by Image 3
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, W, H);
+
+            // Subtle technical grid
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < W; x += 32) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+            }
+            for (let y = 0; y < H; y += 32) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+            }
+
+            const cx = W * 0.52;
+            const cy = H * 0.52;
+
+            // Left Side: Target AMR Aluminum Extrusion Frame & Charging Port Receptacle (Image 3)
+            const portX = cx - 170;
+            const portY = cy - 10;
+
+            // Aluminum extrusion stand
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(portX - 45, portY - 80, 26, 250);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(portX - 45, portY - 80, 26, 250);
+
+            // Charging Port Housing
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.roundRect(portX - 22, portY - 38, 44, 76, 8);
+            ctx.fill();
+            ctx.strokeStyle = '#475569';
+            ctx.stroke();
+
+            // 3-Pin High-Current Receptacle Contacts (Sec. 12)
+            [-18, 0, 18].forEach((dy, idx) => {
+                ctx.beginPath();
+                ctx.arc(portX + 8, portY + dy, 6, 0, Math.PI * 2);
+                ctx.fillStyle = idx === 0 ? '#ef4444' : idx === 1 ? '#38bdf8' : '#94a3b8';
+                ctx.fill();
+            });
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 13px Inter';
+            ctx.textAlign = 'left';
+            ctx.fillText('AMR Charging Port', portX - 55, portY - 95);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '11px JetBrains Mono';
+            ctx.fillText('3-Pin HV/HC + Interlock', portX - 55, portY - 78);
+
+            // Right Side: UR-Style Robotic Arm Links + Wrist Vision Sensor + Charging Plug (Image 3)
+            const extendOffset = (1 - sim.tyson.armExtend) * 125;
+            const plugTipX = portX + 22 + extendOffset;
+            const plugTipY = portY;
+
+            // Thick black power cable hanging below plug
+            ctx.beginPath();
+            ctx.moveTo(plugTipX + 85, plugTipY + 25);
+            ctx.bezierCurveTo(plugTipX + 95, plugTipY + 130, plugTipX + 10, plugTipY + 160, plugTipX - 20, plugTipY + 220);
+            ctx.strokeStyle = '#090d16';
+            ctx.lineWidth = 14;
+            ctx.stroke();
+
+            // Upper UR Arm Link (Silver tube + Cyan Joint)
+            const wristX = plugTipX + 82;
+            const wristY = plugTipY - 58;
+            const elbowX = wristX + 145;
+            const elbowY = wristY - 95;
+
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(elbowX, elbowY);
+            ctx.lineTo(wristX, wristY);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 34;
+            ctx.stroke();
+
+            // Elbow Cyan Cap
+            ctx.beginPath();
+            ctx.arc(elbowX, elbowY, 24, 0, Math.PI * 2);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fill();
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Wrist Cyan Cap
+            ctx.beginPath();
+            ctx.arc(wristX, wristY, 20, 0, Math.PI * 2);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fill();
+            ctx.stroke();
+
+            // Charging Plug Gun Assembly (Black/Blue industrial coupler, Image 3)
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.roundRect(plugTipX, plugTipY - 22, 95, 44, 10);
+            ctx.fill();
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Blue coupler label plate
+            ctx.fillStyle = '#0284c7';
+            ctx.beginPath();
+            ctx.arc(plugTipX + 55, plugTipY, 12, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 13px Inter';
+            ctx.fillText('Charging Plug', plugTipX + 20, plugTipY + 42);
+
+            // Optical Vision Sensor Camera Module (Lower-Right foreground like Image 3)
+            const camX = wristX + 75;
+            const camY = wristY + 135;
+
+            // Vision Alignment Laser Cone onto AMR Charging Port
+            if (sim.tyson.visionActive || sim.state === STATES.ARM_CONNECTING || sim.state === STATES.CHARGING) {
+                ctx.beginPath();
+                ctx.moveTo(camX - 38, camY - 8);
+                ctx.lineTo(portX + 18, portY - 40);
+                ctx.lineTo(portX + 18, portY + 40);
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(45, 212, 191, 0.18)';
+                ctx.fill();
+                ctx.strokeStyle = '#2dd4bf';
+                ctx.setLineDash([6, 4]);
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // Industrial Baumer-style Camera Housing & Optical Lens
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(camX - 18, camY - 24, 58, 48);
+            ctx.strokeStyle = '#475569';
+            ctx.strokeRect(camX - 18, camY - 24, 58, 48);
+            // Lens barrel
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(camX - 42, camY - 16, 24, 32);
+            ctx.fillStyle = '#0ea5e9';
+            ctx.fillRect(camX - 45, camY - 14, 4, 28);
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 13px Inter';
+            ctx.fillText('Vision Sensor (Optical Alignment)', camX - 55, camY + 44);
+
+            // Animated Current Arcs when CHARGING
+            if (sim.state === STATES.CHARGING) {
+                const pulse = (Math.sin(performance.now() * 0.01) + 1) * 0.5;
+                ctx.fillStyle = `rgba(16, 185, 129, ${0.4 + pulse * 0.6})`;
+                ctx.beginPath();
+                ctx.arc(portX + 22, portY, 14 + pulse * 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#34d399';
+                ctx.font = 'bold 12px JetBrains Mono';
+                ctx.fillText(`ACTIVE TRANSFER: ${sim.liveCurrent.toFixed(1)}A @ ${sim.liveVoltage.toFixed(1)}V`, portX - 55, portY + 65);
+            }
+        }
+
+        // =========================================================================
+        // 7. MAIN ANIMATION LOOP & INITIALIZATION
+        // =========================================================================
+        function mainLoop(now) {
+            const dtReal = Math.min(0.1, (now - sim.lastFrameTime) / 1000);
+            sim.lastFrameTime = now;
+
+            updateSimulation(dtReal);
+            renderScene();
+
+            requestAnimationFrame(mainLoop);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        window.onload = function () {
+            resizeCanvas();
+            syncParams();
+            transitionState(STATES.IDLE);
+            logEvent('TYSON Digital Twin initialized. Ready for low-SOC AMR charging mission.', 'sky');
+            sim.lastFrameTime = performance.now();
+            requestAnimationFrame(mainLoop);
+        };
+    </script>
+</body>
+</html>
